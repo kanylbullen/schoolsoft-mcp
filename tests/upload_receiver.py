@@ -51,14 +51,14 @@ class Receiver:
         return ctx
 
 
-def _make_cert(tmp: Path) -> tuple[Path, Path, str]:
+def _make_cert(tmp: Path, common_name: str) -> tuple[Path, Path, str]:
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.x509.oid import NameOID
 
     key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, RECEIVER_HOST)])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
     now = dt.datetime.now(dt.timezone.utc)
     cert = (
         x509.CertificateBuilder()
@@ -155,17 +155,23 @@ def _handler(receiver: Receiver, redirects: Mapping[str, Redirect]) -> type[Base
 
 
 @contextmanager
-def run_receiver(redirects: Mapping[str, Redirect] | None = None) -> Iterator[Receiver]:
+def run_receiver(
+    redirects: Mapping[str, Redirect] | None = None, *, common_name: str = RECEIVER_HOST
+) -> Iterator[Receiver]:
     """Serve on 127.0.0.1; ``redirects`` maps a path to a redirect (see ``Redirect``).
 
     ``{port}`` in a Location is replaced with the receiver's own port.
+
+    Two receivers trusted by one client need different ``common_name`` values:
+    OpenSSL before 3.x looks a self-signed certificate up by subject and stops at
+    the first match, so two certificates with the same subject fail to verify.
     """
     with tempfile.TemporaryDirectory() as tmp:
-        cert, key, pem = _make_cert(Path(tmp))
+        cert, key, pem = _make_cert(Path(tmp), common_name)
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
         receiver = Receiver(port=httpd.server_address[1], ca_pem=pem)
         httpd.RequestHandlerClass = _handler(receiver, redirects or {})
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         ctx.load_cert_chain(cert, key)
         httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)

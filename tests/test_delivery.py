@@ -170,7 +170,10 @@ async def test_keys_do_not_follow_a_redirect_to_another_origin(
 ) -> None:
     route_to_receiver(monkeypatch)
     # Same name, another port: a different origin, so possibly another service.
-    with run_receiver() as other, run_receiver({"/go": other.url()}) as first:
+    with (
+        run_receiver(common_name="other.example.test") as other,
+        run_receiver({"/go": other.url()}) as first,
+    ):
         trust_both = first.ssl_context()
         trust_both.load_verify_locations(cadata=other.ca_pem)
         result = await _send(
