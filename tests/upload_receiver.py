@@ -172,6 +172,7 @@ def run_receiver(
         receiver = Receiver(port=httpd.server_address[1], ca_pem=pem)
         httpd.RequestHandlerClass = _handler(receiver, redirects or {})
         ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(cert, key)
         httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
